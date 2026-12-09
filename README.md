@@ -90,7 +90,7 @@ Images/                      # diagram and screenshots
 
 ## Deploying
 
-**Requirements:** an Ansible control node (here, the Ansible container on the jump box) with SSH key access to every host as `sysadmin`, and the full `ansible` package installed (not just `ansible-core`, since the playbooks use `docker_container` and `sysctl` from the bundled collections).
+**Requirements:** an Ansible control node (here, the jump box) with SSH key access to every host as `sysadmin`, and the full `ansible` package installed (not just `ansible-core`, since the playbooks use `docker_container` and `sysctl` from the bundled collections).
 
 1. Copy the `Playbooks/` folder to the control node.
 2. If your IPs differ from the table above, update:
