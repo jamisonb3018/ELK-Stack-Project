@@ -1,0 +1,33 @@
+---
+- name: Configure web VMs with Docker and DVWA
+  hosts: webservers
+  become: true
+  tasks:
+    - name: Install docker.io and pip3
+      apt:
+        update_cache: yes
+        force_apt_get: yes
+        name:
+          - docker.io
+          - python3-pip
+        state: present
+
+    - name: Install Docker Python module
+      pip:
+        name: docker
+        state: present
+
+    - name: Enable Docker service on boot
+      systemd:
+        name: docker
+        enabled: yes
+        state: started
+
+    - name: Download and launch the DVWA container
+      docker_container:
+        name: dvwa
+        image: cyberxsecurity/dvwa
+        state: started
+        restart_policy: always
+        published_ports:
+          - 80:80

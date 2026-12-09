@@ -10,6 +10,7 @@ The whole environment can be rebuilt from these files. Individual playbooks can 
 
 - [Topology](#topology)
 - [Access policies](#access-policies)
+- [Web servers](#web-servers)
 - [ELK configuration](#elk-configuration)
 - [Beats and monitored machines](#beats-and-monitored-machines)
 - [Repository layout](#repository-layout)
@@ -44,6 +45,10 @@ Kibana (port 5601) on the ELK server is also reachable from the same allowlisted
 | JumpBoxProvisioner | Yes (SSH)           | Home IP                |
 | Web-1 / 2 / 3      | Via load balancer   | 10.0.0.4 (SSH)         |
 | Elk-VM             | Kibana only         | Home IP, 10.0.0.4      |
+
+## Web servers
+
+`dvwa-playbook.yml` installs Docker on each web server and runs the `cyberxsecurity/dvwa` container on port 80, set to restart automatically.
 
 ## ELK configuration
 
@@ -80,6 +85,7 @@ Kibana dashboard built from the collected data:
 Playbooks/
 ├── ansible.cfg              # remote user and inventory path
 ├── hosts                    # inventory: [webservers] and [elk]
+├── dvwa-playbook.yml        # deploys DVWA to the web servers
 ├── install_elk.yml          # builds the ELK server
 ├── filebeat-playbook.yml    # installs Filebeat on the web servers
 ├── filebeat-config.yml      # filebeat.yml pushed to each web server
@@ -100,6 +106,7 @@ Images/                      # diagram and screenshots
 3. From inside `Playbooks/`, run the playbooks in order:
 
    ```bash
+   ansible-playbook dvwa-playbook.yml
    ansible-playbook install_elk.yml
    ansible-playbook filebeat-playbook.yml
    ansible-playbook metricbeat-playbook.yml
