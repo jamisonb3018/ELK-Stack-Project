@@ -1,154 +1,118 @@
-##### Automated ELK Stack Deployment
+# Automated ELK Stack Deployment
 
-The files in this repository were used to configure the network depicted below.
+Ansible playbooks that deploy an ELK (Elasticsearch, Logstash, Kibana) server on Azure and ship logs and system metrics from a pool of load-balanced DVWA web servers to it with Filebeat and Metricbeat.
 
-<img width="813" alt="Network_Diagram" src="https://user-images.githubusercontent.com/58924211/129057101-4e5d583b-e364-44ce-85d1-638fb02cd4c8.png">
+![Network diagram](Images/Network_Diagram.png)
 
-These files have been tested and used to generate a live ELK deployment on Azure. They can be used to either recreate the entire deployment pictured above. Alternatively, select portions of the playbook file may be used to install only certain pieces of it, such as Filebeat.
+The whole environment can be rebuilt from these files. Individual playbooks can also be run on their own, for example to add Filebeat to a new web server.
 
-  /etc/ansible/install-elk-playbook.yml
+## Contents
 
-This document contains the following details:
+- [Topology](#topology)
+- [Access policies](#access-policies)
+- [ELK configuration](#elk-configuration)
+- [Beats and monitored machines](#beats-and-monitored-machines)
+- [Repository layout](#repository-layout)
+- [Deploying](#deploying)
+- [Verifying](#verifying)
 
-- Description of the Topology
-- Access Policies
-- ELK Configuration
-- Beats in Use
-- Machines Being Monitored
-- How to Use the Ansible Build
+## Topology
 
-The main purpose of this network is to expose a load-balanced and monitored instance of DVWA, the Damn Vulnerable Web Application.
+The network hosts DVWA (Damn Vulnerable Web Application) on three web servers behind an Azure load balancer. The load balancer spreads requests across the servers so the application stays available if one VM fails, and it keeps the web servers off the public internet: clients only ever reach the load balancer's front-end IP.
 
-The load balancing ensures that the application will be efficient addition to restricting traffic to the network.
+The ELK server sits in its own virtual network, peered with the web VNet, and collects data from every web server:
 
-- This protects the servers from becoming overloaded, as well as protecting against Distributed Denial of Service (DDoS) attacks.
+- **Filebeat** ships system and application log files (syslog, auth logs) to Elasticsearch.
+- **Metricbeat** ships host and container metrics: CPU, memory, filesystem, network and Docker stats.
 
-Integrating an ELK server allows users to easily monitor the vulnerable VMs for changes to the logs and system metrics and statistics.
+| Name               | Function            | IP address | OS           |
+|--------------------|---------------------|------------|--------------|
+| JumpBoxProvisioner | Gateway / Ansible   | 10.0.0.4   | Linux        |
+| Web-1              | DVWA web server     | 10.0.0.5   | Linux        |
+| Web-2              | DVWA web server     | 10.0.0.6   | Linux        |
+| Web-3              | DVWA web server     | 10.0.0.7   | Linux        |
+| Elk-VM             | ELK server          | 10.1.0.4   | Linux        |
 
-- Filebeat watches for any information that has been changed, and documents when the change took place.
-- Metricbeat periodically collect metrics from the operating system and from services running on the server.
+## Access policies
 
-The configuration details of each machine may be found below.
+Only the jump box accepts connections from the internet, and only over SSH from a single allowlisted home IP. All administration of the internal machines goes through the jump box, which also serves as the Ansible control node.
 
+Kibana (port 5601) on the ELK server is also reachable from the same allowlisted home IP. Everything else is restricted by Azure network security groups.
 
-|        Name        | Function | IP Address | Operating System |
-|:------------------:|:--------:|:----------:|:----------------:|
-| JumpBoxProvisioner |  Gateway |  10.0.0.4  |       Linux      |
-|        Web-1       |  Server  |  10.0.0.5  |       Linux      |
-|        Web-2       |  Server  |  10.0.0.6  |       Linux      |
-|        Web-3       |  Server  |  10.0.0.7  |       Linux      |
-|       Elk-VM       |  Server  |  10.1.0.4  |       Linux      |
+| Name               | Publicly accessible | Allowed sources        |
+|--------------------|---------------------|------------------------|
+| JumpBoxProvisioner | Yes (SSH)           | Home IP                |
+| Web-1 / 2 / 3      | Via load balancer   | 10.0.0.4 (SSH)         |
+| Elk-VM             | Kibana only         | Home IP, 10.0.0.4      |
 
-### Access Policies
+## ELK configuration
 
-The machines on the internal network are not exposed to the public Internet. 
+The ELK server is configured entirely by Ansible; nothing is set up by hand. That makes the build repeatable, keeps it documented as code, and lets the same playbook rebuild the server or deploy more of them.
 
-Only the JumpBoxProvisioner machine can accept connections from the Internet. Access to this machine is only allowed from my IP Address:
+`install_elk.yml`:
 
-- 100.16.xxx.xx
-- Additionally, Kibana can be accessed via URL from my home IP address.
+1. Installs `docker.io` and `python3-pip`
+2. Installs the Docker Python module (needed by Ansible's Docker modules)
+3. Raises `vm.max_map_count` to 262144, persistently, as Elasticsearch requires
+4. Enables the Docker service on boot
+5. Launches the `sebp/elk:761` container (ELK 7.6.1), publishing ports 5601, 9200 and 5044
 
-Machines within the network can only be accessed by the JumpBoxProvisioner machine.
--Internal IP Address: 10.0.0.4
+The result of `sudo docker ps` on the ELK server after the playbook runs:
 
-A summary of the access policies in place can be found in the table below.
+![docker ps output](Images/sudo_docker_ps.png)
 
-|        Name        | Publicly Accessible | Allowed IP Addresses |
-|:------------------:|:-------------------:|:--------------------:|
-| JumpBoxProvisioner |        Yes          |        Home IP       |
-|   Web-1            |         No          |       10.0.0.4       |
-|   Web-2            |         No          |       10.0.0.4       |
-|   Web-3            |         No          |       10.0.0.4       |
-|   Elk-VM           |         No          |   Home IP, 10.0.0.4  |
+## Beats and monitored machines
 
-### Elk Configuration
+Filebeat and Metricbeat 7.6.1 (matching the ELK version) are installed on Web-1, Web-2 and Web-3.
 
-Ansible was used to automate configuration of the ELK machine. No configuration was performed manually, which is advantageous because...
-- This allows you to deploy to multiple servers using a single playbook
+| Beat       | Module enabled | What it collects                                                  |
+|------------|----------------|-------------------------------------------------------------------|
+| Filebeat   | `system`       | Syslog and authentication logs (logins, sudo use, SSH attempts)   |
+| Metricbeat | `docker`       | Per-container CPU, memory, network and disk I/O for DVWA          |
 
-The playbook implements the following tasks:
-- Install docker.io
-- Install Python-pip
-- Install docker container
-- Launch docker container: elk
+Kibana dashboard built from the collected data:
 
-The following screenshot displays the result of running `docker ps` after successfully configuring the ELK instance.
+![Kibana dashboard](Images/kibana_dashboard.png)
 
-<img width="1190" alt="sudo_docker_ps" src="https://user-images.githubusercontent.com/58924211/128806942-e03d2531-6755-4bb4-ac70-06bc80f4044d.png">
+## Repository layout
 
+```
+Playbooks/
+├── ansible.cfg              # remote user and inventory path
+├── hosts                    # inventory: [webservers] and [elk]
+├── install_elk.yml          # builds the ELK server
+├── filebeat-playbook.yml    # installs Filebeat on the web servers
+├── filebeat-config.yml      # filebeat.yml pushed to each web server
+├── metricbeat-playbook.yml  # installs Metricbeat on the web servers
+└── metricbeat-config.yml    # metricbeat.yml pushed to each web server
+Images/                      # diagram and screenshots
+```
 
-### Target Machines & Beats
-This ELK server is configured to monitor the following machines:
+## Deploying
 
-- Web-1 (10.0.0.5)  
-- Web-2 (10.0.0.6) 
-- Web-3 (10.0.0.7)
+**Requirements:** an Ansible control node (here, the Ansible container on the jump box) with SSH key access to every host as `sysadmin`, and the full `ansible` package installed (not just `ansible-core`, since the playbooks use `docker_container` and `sysctl` from the bundled collections).
 
-We have installed the following Beat on these machines:
+1. Copy the `Playbooks/` folder to the control node.
+2. If your IPs differ from the table above, update:
+   - `hosts`: web server and ELK server addresses
+   - `filebeat-config.yml`: `output.elasticsearch.hosts` and `setup.kibana.host`
+   - `metricbeat-config.yml`: the same two settings
+3. From inside `Playbooks/`, run the playbooks in order:
 
-- Filebeat
-- Metricbeat
+   ```bash
+   ansible-playbook install_elk.yml
+   ansible-playbook filebeat-playbook.yml
+   ansible-playbook metricbeat-playbook.yml
+   ```
 
-This Beat allow us to collect the following information from each machine:
+The playbooks are idempotent, so they're safe to re-run after a change.
 
-- Filebeat will be used to collect log files from very specific files such as Apache, Azure tools and web servers.
-- Metericbeat will be used to monitor VM stats, per CPU core stats, per filesystem stats, memory stats and network stats.
+## Verifying
 
-### Using the Playbook
-In order to use the playbook, you will need to have an Ansible control node already configured. Assuming you have such a control node provisioned: 
+1. On the ELK server, confirm the container is up: `sudo docker ps`. If it isn't, start it with `sudo docker start elk`.
+2. Browse to `http://<ELK public IP>:5601` from the allowlisted IP.
+3. In Kibana, open **Add log data → System logs → DEB**, scroll to **Module status** and click **Check data**. Incoming Filebeat data confirms the log pipeline.
+4. Do the same under **Add metric data → Docker metrics** to confirm Metricbeat.
+5. Open **Discover** and filter on `agent.type: filebeat` or `agent.type: metricbeat` to see events from each web server.
 
-SSH into the control node and follow the steps below:
-
-- SSH into the ELK Container ssh then ansible@10.0.0.4.
-
-- Run docker container list -a to verify that the container is running .
-
-- If it isn't running then run docker start sebp/elk.
-
-- Exit ELK Container
-
-- Navigate to (Your IP Address):5601 from your web browser.
-
-- Open your ELK server homepage.
-
-- Click on Add Log Data.
-
-- Click on the DEB tab under Getting Started to view the correct Linux Filebeat installation instructions.
-
-- Choose System Logs.
-
-- Copy the filebeat-playbook.yml file to /etc/ansible/roles
-
-- Filebeat Playbook.
-
-- Copy the filebeat-configuration.yml file to /etc/ansible/files.
-
-- Filebeat Configuration.
-
-- Scroll to line #1106 and replace the IP address with the IP address of your ELK machine, 10.1.0.4 for the purposes of my setup.
-
-- Scroll to line #1806 and replace the IP address with the IP address of your ELK machine, 10.1.0.4 for the purposes of my setup.
-
-- Run the playbook with ansible-playbook filebeat-configuration.yml.
-
-- Confirm that the ELK stack was receiving logs.
-
-- Navigate back to the Filebeat installation page on the ELK server GUI.
-
-- Verify that your playbook is completing Steps 1-4.
-
-- On the same page, scroll to Step 5: Module Status and click Check Data.
-
-- Scroll to the bottom and click on Verify Incoming Data.
-
-- If the ELK stack was successfully receiving logs you would see incoming logs.
-
-- Copy the metricbeat-configuration.yml file to /etc/ansible/files.
-
-- Scroll to line #1106 and replace the IP address with the IP address of your ELK machine, 10.1.0.4 for the purposes of my setup.
-
-- Scroll to line #1806 and replace the IP address with the IP address of your ELK machine, 10.1.0.4 for the purposes of my setup.
-
-- Run ansible-playbook metricbeat-configuration.yml
-
-- To verify that your play works as expected on the Metricbeat installation page in the ELK server GUI scroll to Step 5 Module Status and click Check Data.
+> **Note:** this was a lab environment. The `sebp/elk` image runs with Elastic security disabled, which is acceptable only on an isolated network. In anything real, enable security, set credentials in the Beats configs, and use TLS.

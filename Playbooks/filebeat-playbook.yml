@@ -1,39 +1,36 @@
 ---
-- name: Installing and Launch Filebeat
+- name: Install and launch Filebeat
   hosts: webservers
-  become: yes
+  become: true
+  vars:
+    beats_version: "7.6.1"   # matches the sebp/elk:761 image
   tasks:
+    - name: Download Filebeat .deb
+      get_url:
+        url: "https://artifacts.elastic.co/downloads/beats/filebeat/filebeat-{{ beats_version }}-amd64.deb"
+        dest: "/tmp/filebeat-{{ beats_version }}-amd64.deb"
 
-     # Use command module
-  - name: Increase virtual memory
-    command: sysctl -w vm.max_map_count=262144
+    - name: Install Filebeat
+      apt:
+        deb: "/tmp/filebeat-{{ beats_version }}-amd64.deb"
 
-    # Use shell module
-  - name: Increase virtual memory on restart
-    shell: echo "vm.max_map_count=262144" >> /etc/sysctl.conf
+    - name: Drop in filebeat.yml
+      copy:
+        src: "{{ playbook_dir }}/filebeat-config.yml"
+        dest: /etc/filebeat/filebeat.yml
+        mode: "0600"
 
-    # Use command module
-  - name: Download filebeat .deb file
-    command: curl -L -O https://artifacts.elastic.co/downloads/beats/filebeat/filebeat-7.4.0-amd64.deb
+    - name: Enable the system module
+      command: filebeat modules enable system
+      args:
+        creates: /etc/filebeat/modules.d/system.yml
 
-    # Use command module
-  - name: Install filebeat .deb
-    command: sudo dpkg -i filebeat-7.4.0-amd64.deb
+    - name: Load index template and Kibana dashboards
+      command: filebeat setup
+      run_once: true
 
-    # Use copy module
-  - name: Drop in filebeat.yml
-    copy:
-      src: /etc/ansible/files/filebeat-config.yml
-      dest: /etc/filebeat/filebeat.yml
-
-    # Use command module
-  - name: Enable and Configure System Module
-    command: filebeat modules enable system
-
-    # Use command module
-  - name: Setup filebeat
-    command: filebeat setup
-
-    # Use command module
-  - name: Start filebeat service
-    command: service filebeat start
+    - name: Start Filebeat and enable on boot
+      systemd:
+        name: filebeat
+        enabled: yes
+        state: restarted

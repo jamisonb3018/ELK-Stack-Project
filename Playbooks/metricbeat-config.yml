@@ -93,8 +93,8 @@ setup.kibana:
 output.elasticsearch:
   # Array of hosts to connect to.
   hosts: ["10.1.0.4:9200"]
-  username: "elastic"
-  password: "changeme"
+  #username: "elastic"
+  #password: "changeme" # sebp/elk ships with security disabled; set real credentials if you enable it
 
   # Optional protocol and basic auth credentials.
   #protocol: "https"

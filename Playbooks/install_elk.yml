@@ -1,43 +1,42 @@
 ---
-- name: Configure Elk VM with Docker
+- name: Configure ELK VM with Docker
   hosts: elk
   become: true
   tasks:
-    # Use apt module
-    - name: Install docker.io
+    - name: Install docker.io and pip3
       apt:
         update_cache: yes
-        name: docker.io
-        state: present
-      # Use apt module
-    - name: Install pip3
-      apt:
         force_apt_get: yes
-        name: python3-pip
+        name:
+          - docker.io
+          - python3-pip
         state: present
-      # Use pip module
-    - name: Install Docker python module
+
+    - name: Install Docker Python module
       pip:
         name: docker
         state: present
-      # Use command module
-    - name: Increase virtual memory
-      command: sysctl -w vm.max_map_count=262144
-      # Use sysctl module
-    - name: Use more memory
+
+    - name: Raise vm.max_map_count for Elasticsearch (persists across reboots)
       sysctl:
         name: vm.max_map_count
         value: "262144"
         state: present
         reload: yes
-      # Use docker_container module
-    - name: download and launch a docker elk container
+
+    - name: Enable Docker service on boot
+      systemd:
+        name: docker
+        enabled: yes
+        state: started
+
+    - name: Download and launch the ELK container
       docker_container:
         name: elk
         image: sebp/elk:761
         state: started
         restart_policy: always
         published_ports:
-          - 5601:5601
-          - 9200:9200
-          - 5044:5044
+          - 5601:5601   # Kibana
+          - 9200:9200   # Elasticsearch
+          - 5044:5044   # Logstash Beats input

@@ -1,0 +1,36 @@
+---
+- name: Install and launch Metricbeat
+  hosts: webservers
+  become: true
+  vars:
+    beats_version: "7.6.1"   # matches the sebp/elk:761 image
+  tasks:
+    - name: Download Metricbeat .deb
+      get_url:
+        url: "https://artifacts.elastic.co/downloads/beats/metricbeat/metricbeat-{{ beats_version }}-amd64.deb"
+        dest: "/tmp/metricbeat-{{ beats_version }}-amd64.deb"
+
+    - name: Install Metricbeat
+      apt:
+        deb: "/tmp/metricbeat-{{ beats_version }}-amd64.deb"
+
+    - name: Drop in metricbeat.yml
+      copy:
+        src: "{{ playbook_dir }}/metricbeat-config.yml"
+        dest: /etc/metricbeat/metricbeat.yml
+        mode: "0600"
+
+    - name: Enable the Docker module (DVWA runs in a container)
+      command: metricbeat modules enable docker
+      args:
+        creates: /etc/metricbeat/modules.d/docker.yml
+
+    - name: Load index template and Kibana dashboards
+      command: metricbeat setup
+      run_once: true
+
+    - name: Start Metricbeat and enable on boot
+      systemd:
+        name: metricbeat
+        enabled: yes
+        state: restarted
